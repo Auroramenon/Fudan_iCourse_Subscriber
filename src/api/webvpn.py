@@ -666,27 +666,30 @@ class WebVPNSession:
         return ticket_url
 
     def _establish_session(self, ticket_url: str):
-        """Step 7: Follow the ticket URL to establish WebVPN session."""
-        for attempt in range(3):
-            try:
-                resp = self.session.get(
-                    ticket_url, allow_redirects=True, timeout=20
-                )
-                if resp.status_code == 200:
-                    print("    Session established.")
-                    return
-                raise RuntimeError(
-                    f"Failed to establish WebVPN session (status={resp.status_code})"
-                )
-            except requests.exceptions.Timeout:
-                has_ticket = any(
-                    "wengine_vpn_ticket" in c.name
-                    for c in self.session.cookies
-                )
-                if has_ticket:
-                    print("    Session cookie set despite timeout.")
-                    return
-                if attempt < 2:
-                    print(f"    Timeout, retrying ({attempt + 2}/3)...")
-                    continue
-                raise
+        """Step 7: Follow the ticket URL to establish WebVPN session.
+
+        The CAS ticket is single-use.  When WebVPN receives it but answers
+        slowly, sending the same ticket again cannot log us in: the replay
+        ends on a 200 login page and the session stays cold.  So wait
+        generously once, and on timeout let login_with_retry() start over
+        with a fresh ticket instead of replaying this one.
+        """
+        try:
+            resp = self.session.get(
+                ticket_url, allow_redirects=True, timeout=60
+            )
+        except requests.exceptions.Timeout:
+            has_ticket = any(
+                "wengine_vpn_ticket" in c.name
+                for c in self.session.cookies
+            )
+            if has_ticket:
+                print("    Session cookie set despite timeout.")
+                return
+            print("    Timeout on the one-time ticket; a fresh login is needed.")
+            raise
+        if resp.status_code != 200:
+            raise RuntimeError(
+                f"Failed to establish WebVPN session (status={resp.status_code})"
+            )
+        print("    Session established.")

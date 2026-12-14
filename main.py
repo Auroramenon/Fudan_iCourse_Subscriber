@@ -51,8 +51,11 @@ def login_with_retry(max_attempts: int = 10) -> WebVPNSession:
             raise
         except Exception as e:
             if attempt < max_attempts - 1:
-                print(f"  Failed: {type(e).__name__}: {e}; retrying...")
-                time.sleep(5)
+                # Back off progressively so the attempts span a slow spell
+                # on the school's side instead of all landing inside it.
+                delay = min(15 * (attempt + 1), 60)
+                print(f"  Failed: {type(e).__name__}: {e}; retrying in {delay}s...")
+                time.sleep(delay)
             else:
                 raise
 
